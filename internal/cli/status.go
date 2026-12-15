@@ -72,6 +72,9 @@ func printStatus(a *App, s ipc.StatusResult) {
 	if s.Room.InRoom {
 		t.add("room role", s.Room.Role)
 	}
+	if s.Room.Note != "" {
+		t.add("note", s.Room.Note)
+	}
 	t.add("microphone", "muted"+" ("+muted+")")
 	t.add("audio", s.AudioState)
 	// Live call counters: the honest answer to "is sound actually moving?".
@@ -178,6 +181,11 @@ func (a *App) newPeersCommand() *cobra.Command {
 				return a.printJSON(res)
 			}
 			if len(res.Peers) == 0 {
+				if res.Note != "" {
+					fmt.Fprintf(a.stdout, "No peers. %s.\n", res.Note)
+					fmt.Fprintln(a.stdout, "Ask the host to admit you again, then rejoin with the call code.")
+					return nil
+				}
 				fmt.Fprintln(a.stdout, "No peers. voxen is not in a room, or nobody else has joined yet.")
 				return nil
 			}

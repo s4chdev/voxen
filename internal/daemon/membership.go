@@ -397,7 +397,11 @@ func (c *Controller) applyDecision(d protocol.MembershipDecision) {
 
 		if self {
 			// The host removed this participant. Leave the call rather than sitting
-			// in a room where nobody will send audio.
+			// in a room where nobody will send audio. Keep the reason where status
+			// and peers can show it: "the call ended" is not an explanation.
+			c.mu.Lock()
+			c.note = reason
+			c.mu.Unlock()
 			go func() {
 				if err := c.LeaveRoom("removed by the host"); err != nil {
 					c.log.Debug("leave after removal", "error", err)

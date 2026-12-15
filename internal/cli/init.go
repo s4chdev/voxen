@@ -127,10 +127,15 @@ permissions only.`,
 			if rotatedFrom != "" {
 				fmt.Fprintf(a.stdout, "  previous fingerprint (now retired):\n    %s\n\n", rotatedFrom)
 			}
-			fmt.Fprintln(a.stdout, "Read this fingerprint to each peer over a channel you already trust.")
-			fmt.Fprintln(a.stdout, "They must run:  voxen verify "+id.Fingerprint().Short())
-			fmt.Fprintln(a.stdout)
 			fmt.Fprintln(a.stdout, "Next: voxen start")
+			fmt.Fprintln(a.stdout)
+			fmt.Fprintln(a.stdout, "Then start a call and share the code:")
+			fmt.Fprintln(a.stdout, "  voxen call          # prints a code to read out or paste")
+			fmt.Fprintln(a.stdout, "  voxen join <code>   # on the other machine")
+			fmt.Fprintln(a.stdout)
+			fmt.Fprintln(a.stdout, "A code is the normal way to connect. For the stronger guarantee,")
+			fmt.Fprintln(a.stdout, "compare fingerprints over a channel you already trust:")
+			fmt.Fprintln(a.stdout, "  voxen verify "+id.Fingerprint().Short())
 			return nil
 		},
 	}

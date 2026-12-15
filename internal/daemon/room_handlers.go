@@ -7,6 +7,7 @@ import (
 
 	"github.com/s4chdev/voxen/internal/config"
 	"github.com/s4chdev/voxen/internal/identity"
+	"github.com/s4chdev/voxen/internal/invite"
 	"github.com/s4chdev/voxen/internal/ipc"
 )
 
@@ -247,6 +248,8 @@ func roomError(err error) error {
 		return ipc.NewError(ipc.CodeNotFound, "%v", err)
 	case isErr(err, ErrPeerRemoved):
 		return ipc.NewError(ipc.CodeUnauthorized, "%v", err)
+	case isErr(err, invite.ErrMalformed):
+		return ipc.NewError(ipc.CodeBadRequest, "%v", err)
 	}
 	return ipc.NewError(ipc.CodeInternal, "%v", err)
 }

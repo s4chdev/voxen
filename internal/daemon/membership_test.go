@@ -5,10 +5,14 @@ import (
 	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/s4chdev/voxen/internal/identity"
+	"github.com/s4chdev/voxen/internal/invite"
+	"github.com/s4chdev/voxen/internal/ipc"
 	"github.com/s4chdev/voxen/internal/room"
 	"github.com/s4chdev/voxen/internal/signaling/protocol"
 )
@@ -211,6 +215,23 @@ func TestNormalizeFingerprint(t *testing.T) {
 	got := normalizeFingerprint("C697 1df6-abdd:7317")
 	if got != "c6971df6abdd7317" {
 		t.Fatalf("normalizeFingerprint = %q", got)
+	}
+}
+
+func TestRemovalLeavesAnExplanation(t *testing.T) {
+	c, creator, _ := newTestController(t)
+	d := signedDecision(t, creator, "room-1", protocol.ActionRemove, creator.PublicKey, 1)
+	c.applyDecision(d)
+	if c.Note() != "removed by the host" {
+		t.Fatalf("note = %q, want the removal reason", c.Note())
+	}
+}
+
+func TestMalformedCodeIsABadRequest(t *testing.T) {
+	err := roomError(fmt.Errorf("%w: expected 12 characters", invite.ErrMalformed))
+	var ipcErr *ipc.Error
+	if !errors.As(err, &ipcErr) || ipcErr.Code != ipc.CodeBadRequest {
+		t.Fatalf("malformed code mapped to %v, want bad_request", err)
 	}
 }
 

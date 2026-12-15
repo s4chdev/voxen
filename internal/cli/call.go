@@ -41,7 +41,7 @@ stronger guarantee, compare fingerprints with 'voxen identity' and 'voxen verify
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			var res ipc.RoomResult
 			if err := a.call(ipc.MethodRoomCreate, ipc.RoomCreateParams{MaxMembers: maxMembers}, &res); err != nil {
-				return err
+				return joinError(err)
 			}
 			if a.jsonOut {
 				return a.printJSON(map[string]any{
@@ -117,9 +117,14 @@ func joinError(err error) error {
 		case ipc.CodeNotFound:
 			return exitWith(ExitError, fmt.Errorf(
 				"no call with that code: check it, and make sure the other person still has the call open (%s)", ipcErr.Message))
+		case ipc.CodeBadRequest:
+			return exitWith(ExitUsage, fmt.Errorf(
+				"that is not a call code. A code has 12 characters, like 265P-DKJV-2AM9; dashes and spaces do not matter (%s)", ipcErr.Message))
 		case ipc.CodeUnavailable:
 			return exitWith(ExitUnavailable, fmt.Errorf(
-				"cannot reach the signaling server: a self-hosted server must be running and reachable (%s)", ipcErr.Message))
+				"cannot reach the signaling server. voxen calls go through a small server you run "+
+					"yourself: start 'voxen-signal -listen 0.0.0.0:8080' somewhere both sides can reach, "+
+					"then point the config at it with 'voxen init --signaling ws://<host>:8080/ws' (%s)", ipcErr.Message))
 		}
 	}
 	if strings.Contains(err.Error(), "does not match the inviter") {

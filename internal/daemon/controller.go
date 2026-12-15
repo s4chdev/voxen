@@ -92,6 +92,9 @@ type Controller struct {
 
 	// events is a bounded ring of recent lifecycle events for "voxen status".
 	events []ipc.RoomEvent
+	// note explains why the last call ended when that is not obvious, such as a
+	// removal by the host. It survives LeaveRoom so "voxen status" can say it.
+	note   string
 	closed bool
 	wg     sync.WaitGroup
 }
@@ -219,6 +222,7 @@ func (c *Controller) CreateRoom(ctx context.Context) (ipc.RoomResult, error) {
 	c.codeCheck = full.Check
 	c.isCreator = true
 	c.creatorKey = append(ed25519.PublicKey(nil), c.identity.PublicKey...)
+	c.note = ""
 	c.mu.Unlock()
 
 	if err := c.activate(ctx, client, info.RoomID, info.Members); err != nil {
@@ -264,6 +268,7 @@ func (c *Controller) JoinRoom(ctx context.Context, roomID string) (ipc.RoomResul
 	c.mu.Lock()
 	c.isCreator = false
 	c.creatorKey = nil
+	c.note = ""
 	c.mu.Unlock()
 
 	if err := c.activate(ctx, client, info.RoomID, info.Members); err != nil {
@@ -334,6 +339,7 @@ func (c *Controller) JoinRoomByCode(ctx context.Context, codeText string) (ipc.R
 	c.mu.Lock()
 	c.creatorKey = pubFrom(creatorKey)
 	c.isCreator = false
+	c.note = ""
 	c.mu.Unlock()
 
 	// Record the verified inviter in the trust store so the mesh can authenticate
@@ -1044,7 +1050,9 @@ func (c *Controller) roomState() ipc.RoomState {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.roomID == "" {
-		return ipc.RoomState{}
+		// Keep the note: after a removal the call is gone, and that is exactly when
+		// the explanation matters.
+		return ipc.RoomState{Note: c.note}
 	}
 	state := "active"
 	if c.room == nil {
@@ -1060,6 +1068,7 @@ func (c *Controller) roomState() ipc.RoomState {
 		Role:      string(role),
 		JoinState: state,
 		CreatedAt: time.Now().UTC().Format(time.RFC3339),
+		Note:      c.note,
 	}
 }
 
@@ -1163,6 +1172,13 @@ func (c *Controller) SignalingState() string {
 		return string(signaling.StateDisconnected)
 	}
 	return string(c.client.State())
+}
+
+// Note explains why the last call ended, when that is not obvious.
+func (c *Controller) Note() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.note
 }
 
 // Events returns recent lifecycle events, oldest first.

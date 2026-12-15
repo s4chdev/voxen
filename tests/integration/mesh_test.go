@@ -487,6 +487,10 @@ func TestRealBinariesOneCodeAdmissionAndRemoval(t *testing.T) {
 	if status := e.roomInCall(profiles[2]); status {
 		t.Fatal(errors.New("the removed participant still reports being in the call"))
 	}
+	// The removed person must learn why, not just see an empty call.
+	if note := e.roomNote(profiles[2]); !strings.Contains(note, "removed by the host") {
+		t.Fatalf("removed participant got no explanation, note=%q", note)
+	}
 
 	// Admitting her again and rejoining with the same code restores the mesh.
 	e.mustRun(profiles[0], "admit", carolFP)
@@ -549,6 +553,21 @@ func (e *meshEnv) roomInCall(p *meshProfile) bool {
 		e.t.Fatalf("status json: %v\n%s", err, out)
 	}
 	return res.Room.InRoom
+}
+
+// roomNote returns the explanation attached to the profile's room state.
+func (e *meshEnv) roomNote(p *meshProfile) string {
+	e.t.Helper()
+	out := e.mustRun(p, "--json", "status")
+	var res struct {
+		Room struct {
+			Note string `json:"note"`
+		} `json:"room"`
+	}
+	if err := json.Unmarshal([]byte(out), &res); err != nil {
+		e.t.Fatalf("status json: %v\n%s", err, out)
+	}
+	return res.Room.Note
 }
 
 // TestRealBinariesThreePeerMesh proves the topology is a real full mesh: with

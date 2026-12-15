@@ -634,7 +634,14 @@ func (s *Server) revokePeer(params jsonRaw) (any, error) {
 }
 
 func (s *Server) peersList() ipc.PeersResult {
-	return ipc.PeersResult{Peers: s.peerSnapshot()}
+	res := ipc.PeersResult{Peers: s.peerSnapshot()}
+	s.controllerMu.Lock()
+	c := s.controller
+	s.controllerMu.Unlock()
+	if c != nil {
+		res.Note = c.Note()
+	}
+	return res
 }
 
 func (s *Server) devicesList(ctx context.Context) ipc.DevicesResult {

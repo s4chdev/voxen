@@ -155,6 +155,9 @@ type RoomState struct {
 	Role      string `json:"role,omitempty"`
 	JoinState string `json:"join_state,omitempty"`
 	CreatedAt string `json:"created_at,omitempty"`
+	// Note explains a state the user should not have to infer, such as being
+	// removed from the call by the host.
+	Note string `json:"note,omitempty"`
 }
 
 // PeerState is one participant as seen by the daemon.
@@ -309,6 +312,8 @@ type TrustRecord struct {
 // PeersResult lists participants.
 type PeersResult struct {
 	Peers []PeerState `json:"peers"`
+	// Note explains an empty list, for example that the host removed you.
+	Note string `json:"note,omitempty"`
 }
 
 // DeviceInfo is one enumerated audio device.

@@ -112,9 +112,43 @@ filtered session connects over it.
 
 ## Install
 
-**From a release archive** (no package manager needed). v0.1.0 ships Linux
-archives (`linux-amd64`, `linux-arm64`), built with echo cancellation and noise
-suppression:
+**One line**, on Linux `amd64` or `arm64`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/s4chdev/voxen/main/scripts/get.sh | sh
+```
+
+It resolves the latest release, verifies the published SHA-256, and installs to
+`~/.local/bin` without root. Prefer to read before you run:
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/s4chdev/voxen/main/scripts/get.sh
+less get.sh && sh get.sh
+```
+
+Options: `--version 0.1.1`, `--prefix /usr/local`, `--service`, `--force`,
+`--dry-run`. Each release also attaches `get.sh`, so a pinned release can be
+installed from its own copy.
+
+**Before your first call you need a signaling server.** voxen never relays
+audio, but peers have to find each other somehow. Run the included server on a
+machine both sides can reach:
+
+```sh
+voxen-signal -listen 0.0.0.0:8080
+```
+
+Then point both machines at it when you create your identity:
+
+```sh
+voxen init --signaling ws://<server-host>:8080/ws
+```
+
+On one machine, `<server-host>` can be that machine's LAN address. `voxen doctor`
+checks reachability and tells you what is wrong if the call cannot connect.
+
+**From a release archive** (no package manager needed). Releases ship Linux
+archives, built with echo cancellation and noise suppression:
 
 ```sh
 tar -xzf voxen-<version>-linux-amd64.tar.gz
@@ -149,8 +183,9 @@ if needed. It never edits your shell profile.
 | `voxen update` | Reports the installed version and how to upgrade |
 | `voxen service install` | Supervisor only (systemd / launchd / Task Scheduler) |
 
-Upgrading is `./install.sh --force`: binaries are replaced atomically, config and
-identity untouched, so peers keep trusting you.
+Upgrading is the same one-liner, or `./install.sh --force` from a fresh archive:
+binaries are replaced atomically, config and identity untouched, so peers keep
+trusting you. `voxen update` prints the command and the installed version.
 
 ## Requirements
 

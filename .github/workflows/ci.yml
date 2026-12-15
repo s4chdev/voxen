@@ -34,6 +34,11 @@ jobs:
             echo "$unformatted"
             exit 1
           fi
+      - name: installer script is valid
+        run: |
+          sh -n scripts/get.sh
+          sh scripts/get.sh --dry-run --version 0.0.0 | grep -q 'release:   v0.0.0'
+          sh scripts/get.sh --help | grep -q 'one-line installer'
       - name: go vet
         run: go vet ./...
       - name: go mod tidy is clean

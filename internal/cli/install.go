@@ -258,9 +258,10 @@ func (a *App) newUpdateCommand() *cobra.Command {
 		Long: `Upgrade voxen by replacing the installed binaries.
 
 This is not a self-updater. voxen does not download and execute code for you; you
-fetch a release and run its installer, which replaces the binaries in place and
-leaves configuration and identity alone.
+run the installer from the project, which replaces the binaries in place and leaves
+configuration and identity alone.
 
+  curl -fsSL https://raw.githubusercontent.com/s4chdev/voxen/main/scripts/get.sh | sh
   voxen update --check     report the installed version and how to upgrade`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -285,9 +286,14 @@ leaves configuration and identity alone.
 				return nil
 			}
 			fmt.Fprintln(a.stdout)
-			fmt.Fprintln(a.stdout, "To upgrade:")
-			fmt.Fprintln(a.stdout, "  1. download the release archive for this platform")
-			fmt.Fprintln(a.stdout, "  2. extract it and run:  ./voxen install --force")
+			fmt.Fprintln(a.stdout, "To upgrade, run the installer:")
+			fmt.Fprintln(a.stdout)
+			fmt.Fprintln(a.stdout, "  curl -fsSL https://raw.githubusercontent.com/s4chdev/voxen/main/scripts/get.sh | sh")
+			fmt.Fprintln(a.stdout)
+			fmt.Fprintln(a.stdout, "Or read it first:")
+			fmt.Fprintln(a.stdout)
+			fmt.Fprintln(a.stdout, "  curl -fsSLO https://raw.githubusercontent.com/s4chdev/voxen/main/scripts/get.sh")
+			fmt.Fprintln(a.stdout, "  less get.sh && sh get.sh")
 			fmt.Fprintln(a.stdout)
 			fmt.Fprintln(a.stdout, "Your configuration and identity are not touched, so peers keep")
 			fmt.Fprintln(a.stdout, "trusting you; only the binaries are replaced.")

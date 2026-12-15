@@ -130,24 +130,32 @@ jobs:
           files: |
             dist/*.tar.gz
             dist/*.sha256
+            scripts/get.sh
           generate_release_notes: true
           body: |
             ## Install
 
-            v0.1.0 ships **Linux** archives (`linux-amd64`, `linux-arm64`). They are
-            built on native runners with the SpeexDSP backend, so echo cancellation
-            and noise suppression are included.
+            One line, on Linux `amd64` or `arm64`:
 
             ```sh
-            tar -xzf voxen-<version>-linux-amd64.tar.gz
-            cd voxen-<version>-linux-amd64
-            ./install.sh          # per-user; add sudo for a system install
-            voxen init --name <you>
+            curl -fsSL https://raw.githubusercontent.com/s4chdev/voxen/main/scripts/get.sh | sh
             ```
 
-            Then call someone:
+            It resolves this release, verifies the SHA-256, and installs to
+            `~/.local/bin` without root. The same `get.sh` is attached below if you
+            would rather read it first, and the archives can be unpacked by hand.
 
+            **Before your first call** you need a signaling server you run yourself:
+
+            ```sh
+            voxen-signal -listen 0.0.0.0:8080
             ```
+
+            then, on both machines:
+
+            ```sh
+            voxen init --signaling ws://<server-host>:8080/ws
+            voxen start
             voxen call          # prints a code
             voxen join <code>
             ```
@@ -157,10 +165,11 @@ jobs:
             prompt for microphone permission. Build from source if you want to try
             them; the docs say so plainly.
 
-            **New in this release:** one code forms a full three-person mesh (the host's
+            **In this release:** one code forms a full three-person mesh (the host's
             signed admission is the trust anchor), and the host can remove a
             participant with `voxen remove <peer>` — enforced on every machine — and
-            let them back in with `voxen admit <peer>`.
+            let them back in with `voxen admit <peer>`. A removed participant is told
+            why in `voxen status`.
 
-            Verify the download with the accompanying `.sha256` file:
+            Verify a manual download with the accompanying `.sha256` file:
             `sha256sum -c voxen-<version>-linux-amd64.tar.gz.sha256`

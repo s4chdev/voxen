@@ -580,3 +580,24 @@ microphone permission prompt is still not wired.
 - Run the macOS and Windows audio paths and supervisors on real hardware.
 - Wire the macOS microphone permission prompt into the daemon or the bundle.
 - A speaker-based echo-cancellation call with a real room and a real person.
+
+---
+
+## Progress update: one-line installer and first-call onboarding (v0.1.2)
+
+Installing took three commands and then failed, because nothing in the install
+flow said that voxen needs a signaling server you run yourself. That is fixed in
+two places rather than documented around:
+
+- `scripts/get.sh` resolves the latest release (following the `/releases/latest`
+  redirect, with an API fallback), downloads the archive, verifies the published
+  SHA-256 with `sha256sum`, `shasum` or `openssl`, and runs the installer inside
+  it. It refuses non-Linux platforms by name, supports `--version`, `--prefix`,
+  `--service`, `--force` and `--dry-run`, and prints the signaling-server step
+  when it finishes. Each release attaches the same script, so a pinned release
+  installs from its own copy.
+- The README and release notes now put the one-liner first and state the
+  signaling-server step before the first call, with `voxen init --signaling`.
+
+The script is checked in CI (`sh -n`, a dry run, and the help text), and its
+checksum step fails closed rather than installing an unverified archive.

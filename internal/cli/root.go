@@ -112,8 +112,9 @@ Getting started:
   voxen start             start the background daemon
   voxen status            show daemon and session state
 
-Media is only sent to peers whose fingerprint you have verified. voxen never
-relays audio: if two peers cannot connect directly, the call fails and says so.`,
+Media is only sent to peers whose fingerprint you verified, or whom the person who
+started the call admitted with a signed decision. voxen never relays audio: if two
+peers cannot connect directly, the call fails and says so.`,
 		Version:       version.String(),
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -160,6 +161,8 @@ relays audio: if two peers cannot connect directly, the call fails and says so.`
 		a.newCallCommand(),
 		a.newJoinCommand(),
 		a.newLeaveCommand(),
+		a.newAdmitCommand(),
+		a.newRemoveCommand(),
 		a.newPeerMuteCommand(),
 		a.newIdentityCommand(),
 		a.newVerifyCommand(),

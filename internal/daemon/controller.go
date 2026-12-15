@@ -29,6 +29,10 @@ var (
 	ErrRoomBusy      = errors.New("controller: already in a room")
 	ErrSignalingDown = errors.New("controller: signaling server is unreachable")
 	ErrPeerUnknown   = errors.New("controller: no such participant")
+	ErrPeerRemoved   = errors.New("controller: participant was removed by the host")
+	// ErrNotCreator is returned when a participant other than the call creator
+	// tries to admit or remove someone.
+	ErrNotCreator = room.ErrNotCreator
 )
 
 // Controller joins the control plane (signaling + room state) to the media plane
@@ -62,8 +66,29 @@ type Controller struct {
 	// pendingPeers holds participants that joined but have not yet proved the invite
 	// code. Their session starts when the proof arrives.
 	pendingPeers map[string]protocol.PeerInfo
-	identity     *identity.Identity
-	cfg          ControllerConfig
+	// creatorKey is the room creator's identity. The creator knows it as its own
+	// key; a joiner learns it from the room state and verifies it against the code.
+	// Membership decisions are only accepted when signed by this key.
+	creatorKey ed25519.PublicKey
+	// isCreator reports whether this daemon created the room, and may therefore
+	// admit or remove participants.
+	isCreator bool
+	// decisionSeq is the sequence used for outgoing decisions, per target
+	// fingerprint. lastDecision is the highest accepted incoming sequence.
+	decisionSeq  map[string]uint64
+	lastDecision map[string]uint64
+	// admitted records the decisions this creator has issued, so a participant who
+	// joins later can be told who else the creator admitted.
+	admitted map[string]admittedPeer
+	// denied holds identities this participant was told to remove, with the reason.
+	// A denied identity gets no media until the creator admits it again.
+	denied map[string]string
+	// deferredOffers holds offers from peers that are not yet admitted, keyed by
+	// fingerprint. An admission decision replays them, which closes the race between
+	// "the newcomer is admitted" and "an offer from the newcomer arrives".
+	deferredOffers map[string]protocol.Envelope
+	identity       *identity.Identity
+	cfg            ControllerConfig
 
 	// events is a bounded ring of recent lifecycle events for "voxen status".
 	events []ipc.RoomEvent
@@ -123,6 +148,9 @@ type peerSession struct {
 	// muted suppresses this peer's audio locally. It is a local playback control:
 	// the peer keeps sending, and voxen simply does not play it.
 	muted bool
+	// pub is the peer's verified public key, kept so a membership decision can
+	// name it without another trust-store lookup.
+	pub ed25519.PublicKey
 	// offerer records whether this side initiated negotiation, for diagnostics.
 	offerer bool
 }
@@ -136,14 +164,19 @@ func NewController(mediaMgr media.Manager, trust PeerResolver, id *identity.Iden
 		cfg.MaxMembers = 5
 	}
 	return &Controller{
-		media:        mediaMgr,
-		trust:        trust,
-		identity:     id,
-		log:          log,
-		cfg:          cfg,
-		sessions:     make(map[string]*peerSession),
-		roomMembers:  make(map[string]memberInfo),
-		pendingPeers: make(map[string]protocol.PeerInfo),
+		media:          mediaMgr,
+		trust:          trust,
+		identity:       id,
+		log:            log,
+		cfg:            cfg,
+		sessions:       make(map[string]*peerSession),
+		roomMembers:    make(map[string]memberInfo),
+		pendingPeers:   make(map[string]protocol.PeerInfo),
+		decisionSeq:    make(map[string]uint64),
+		lastDecision:   make(map[string]uint64),
+		admitted:       make(map[string]admittedPeer),
+		denied:         make(map[string]string),
+		deferredOffers: make(map[string]protocol.Envelope),
 	}
 }
 
@@ -182,13 +215,16 @@ func (c *Controller) CreateRoom(ctx context.Context) (ipc.RoomResult, error) {
 		return ipc.RoomResult{}, err
 	}
 
+	c.mu.Lock()
+	c.codeCheck = full.Check
+	c.isCreator = true
+	c.creatorKey = append(ed25519.PublicKey(nil), c.identity.PublicKey...)
+	c.mu.Unlock()
+
 	if err := c.activate(ctx, client, info.RoomID, info.Members); err != nil {
 		client.Close()
 		return ipc.RoomResult{}, err
 	}
-	c.mu.Lock()
-	c.codeCheck = full.Check
-	c.mu.Unlock()
 	c.log.Info("room created", "room", info.RoomID, "code", full.String(), "members", len(info.Members))
 	return ipc.RoomResult{
 		Room: c.roomState(),
@@ -221,6 +257,14 @@ func (c *Controller) JoinRoom(ctx context.Context, roomID string) (ipc.RoomResul
 		client.Close()
 		return ipc.RoomResult{}, fmt.Errorf("controller: join room: %w", err)
 	}
+
+	// Joining by room ID proves nothing about who created the room, so this
+	// participant has no verified creator key and ignores membership decisions.
+	// The CLI's supported path is joining by code.
+	c.mu.Lock()
+	c.isCreator = false
+	c.creatorKey = nil
+	c.mu.Unlock()
 
 	if err := c.activate(ctx, client, info.RoomID, info.Members); err != nil {
 		client.Close()
@@ -285,6 +329,13 @@ func (c *Controller) JoinRoomByCode(ctx context.Context, codeText string) (ipc.R
 	c.log.Info("invite code verified against the inviter's key",
 		"room", info.RoomID, "check", code.Check)
 
+	// Remember the creator's verified identity: membership decisions are only
+	// accepted when signed by it.
+	c.mu.Lock()
+	c.creatorKey = pubFrom(creatorKey)
+	c.isCreator = false
+	c.mu.Unlock()
+
 	// Record the verified inviter in the trust store so the mesh can authenticate
 	// them without the user doing anything further.
 	if err := c.trust.InviteBound(pubFrom(creatorKey)); err != nil {
@@ -316,7 +367,7 @@ func (c *Controller) JoinRoomByCode(ctx context.Context, codeText string) (ipc.R
 	}
 	_ = client.Send(ctx, protocol.Envelope{
 		Version: protocol.ProtocolVersion,
-		Type:    protocol.TypeAdmit,
+		Type:    protocol.TypeInviteAccept,
 		Payload: wrapperBytes,
 	})
 
@@ -398,7 +449,14 @@ func (c *Controller) activate(ctx context.Context, client *signaling.Client, roo
 	}
 	// A peer-created room has no separate administrator in this build: the local
 	// identity acts as the roster authority, which is what a private room means.
-	if err := rm.BeginJoin(room.RoleCreator); err != nil {
+	c.mu.Lock()
+	isCreator := c.isCreator
+	c.mu.Unlock()
+	role := room.RoleMember
+	if isCreator {
+		role = room.RoleCreator
+	}
+	if err := rm.BeginJoin(role); err != nil {
 		return err
 	}
 
@@ -470,8 +528,10 @@ func (c *Controller) handleEnvelope(ctx context.Context, client *signaling.Clien
 			return
 		}
 		c.onPeerJoined(ctx, client, m)
-	case protocol.TypeAdmit:
+	case protocol.TypeInviteAccept:
 		c.onInviteAcceptance(ctx, env)
+	case protocol.TypeAdmit, protocol.TypeRemove:
+		c.onMembershipDecision(ctx, env)
 	case protocol.TypePeerLeave:
 		c.onPeerLeft(ctx, env.From)
 	case protocol.TypeOffer:
@@ -496,6 +556,10 @@ func (c *Controller) handleEnvelope(ctx context.Context, client *signaling.Clien
 // sides waiting forever. Returns nil if a session already existed.
 func (c *Controller) ensureSession(ctx context.Context, peerID string, pub ed25519.PublicKey, fingerprint, displayName string, weOffer bool) (*peerSession, error) {
 	c.mu.Lock()
+	if reason, denied := c.denied[fingerprint]; denied {
+		c.mu.Unlock()
+		return nil, fmt.Errorf("%w (%s)", ErrPeerRemoved, reason)
+	}
 	if _, exists := c.sessions[peerID]; exists {
 		c.mu.Unlock()
 		return nil, nil
@@ -535,6 +599,7 @@ func (c *Controller) ensureSession(ctx context.Context, peerID string, pub ed255
 		session:     sess,
 		state:       room.ConnConnecting,
 		offerer:     weOffer,
+		pub:         append(ed25519.PublicKey(nil), pub...),
 	}
 
 	c.mu.Lock()
@@ -701,6 +766,22 @@ func (c *Controller) onOffer(ctx context.Context, client *signaling.Client, env 
 		// leaves both peers waiting until the negotiation times out.
 		pub, fingerprint, displayName, err := c.peerKeyFromStatement(offer.Statement, env.From)
 		if err != nil {
+			// A participant may offer before the creator's admission decision reaches
+			// this side. Hold the offer and replay it when the decision lands instead
+			// of rejecting a peer that is about to be admitted.
+			if fp := statementFingerprint(offer.Statement); fp != "" {
+				c.mu.Lock()
+				if len(c.deferredOffers) < 32 {
+					c.deferredOffers[fp] = env
+					c.mu.Unlock()
+					c.recordEvent(ipc.RoomEvent{
+						Kind: "peer_pending", PeerID: env.From,
+						Message: "offer held until the host admits this identity",
+					})
+					return
+				}
+				c.mu.Unlock()
+			}
 			c.recordEvent(ipc.RoomEvent{
 				Kind: "peer_rejected", PeerID: env.From,
 				Message: "offer from a peer that cannot be authenticated: " + err.Error(),
@@ -873,6 +954,16 @@ func (c *Controller) LeaveRoom(reason string) error {
 		sessions = append(sessions, ps)
 	}
 	c.sessions = make(map[string]*peerSession)
+	c.pendingPeers = make(map[string]protocol.PeerInfo)
+	c.roomMembers = make(map[string]memberInfo)
+	c.denied = make(map[string]string)
+	c.deferredOffers = make(map[string]protocol.Envelope)
+	c.admitted = make(map[string]admittedPeer)
+	c.decisionSeq = make(map[string]uint64)
+	c.lastDecision = make(map[string]uint64)
+	c.creatorKey = nil
+	c.isCreator = false
+	c.codeCheck = ""
 	c.client = nil
 	c.room = nil
 	c.roomID = ""
@@ -959,10 +1050,14 @@ func (c *Controller) roomState() ipc.RoomState {
 	if c.room == nil {
 		state = "inactive"
 	}
+	role := room.RoleMember
+	if c.isCreator {
+		role = room.RoleCreator
+	}
 	return ipc.RoomState{
 		InRoom:    true,
 		RoomID:    c.roomID,
-		Role:      string(room.RoleCreator),
+		Role:      string(role),
 		JoinState: state,
 		CreatedAt: time.Now().UTC().Format(time.RFC3339),
 	}
@@ -1214,22 +1309,6 @@ func (c *Controller) onInviteAcceptance(_ context.Context, env protocol.Envelope
 		c.log.Debug("could not record the joiner's key", "error", err)
 	}
 
-	// If this peer was held back while unauthenticated, start its session now. This
-	// is the other half of the ordering fix in onPeerJoined.
-	c.mu.Lock()
-	held, wasHeld := c.pendingPeers[env.From]
-	delete(c.pendingPeers, env.From)
-	c.mu.Unlock()
-	if wasHeld {
-		c.log.Info("invite proof received; starting the session that was waiting",
-			"peer", env.From, "display_name", held.DisplayName)
-		// Run off the reader goroutine: starting a session negotiates.
-		client := c.currentClient()
-		if client != nil {
-			go c.onPeerJoined(context.Background(), client, held)
-		}
-	}
-
 	// Keep the name the joiner announced so the roster is readable. Without this the
 	// creator's peer list shows a fingerprint and no name, which is correct but
 	// unhelpful.
@@ -1249,6 +1328,27 @@ func (c *Controller) onInviteAcceptance(_ context.Context, env protocol.Envelope
 		}
 	}
 	c.mu.Unlock()
+
+	// Tell the room this identity is admitted. The signed decision is what lets the
+	// other participants trust the newcomer without a separate fingerprint
+	// comparison, and what makes a removal stick everywhere.
+	c.admitProvenPeer(context.Background(), env.From, ed25519.PublicKey(pub), payload.DisplayName)
+
+	// If this peer was held back while unauthenticated, start its session now. This
+	// is the other half of the ordering fix in onPeerJoined.
+	c.mu.Lock()
+	held, wasHeld := c.pendingPeers[env.From]
+	delete(c.pendingPeers, env.From)
+	c.mu.Unlock()
+	if wasHeld {
+		c.log.Info("invite proof received; starting the session that was waiting",
+			"peer", env.From, "display_name", held.DisplayName)
+		// Run off the reader goroutine: starting a session negotiates.
+		client := c.currentClient()
+		if client != nil {
+			go c.onPeerJoined(context.Background(), client, held)
+		}
+	}
 
 	c.log.Info("participant proved the invite code; trusting it for this call",
 		"peer", env.From, "display_name", payload.DisplayName)

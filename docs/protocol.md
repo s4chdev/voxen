@@ -1,9 +1,8 @@
 # voxen — Signaling Protocol (v1)
 
-Status: **defined in phase 1, transport implemented in phase 4.** The types in
-`internal/signaling` are the normative Go representation. The server relays
-payloads opaquely; it never parses SDP, never sees audio and cannot authenticate
-a peer on its own.
+Status: **shipped in v0.1.0.** The types in `internal/signaling` are the normative
+Go representation. The server relays payloads opaquely; it never parses SDP, never
+sees audio and cannot authenticate a peer on its own.
 
 ## 1. Transport
 
@@ -65,17 +64,43 @@ based on `from`.
 | Type | Direction | Purpose |
 |---|---|---|
 | `room.create` | client → server | Create a room; server returns `room.state` |
-| `room.join` | client → server | Join by ID with a signed roster/invite |
+| `room.join` | client → server | Join by ID or by the short code |
 | `room.leave` | client → server | Leave and notify peers |
-| `room.state` | server → client | Authoritative roster snapshot + signed roster |
+| `room.state` | server → client | Roster snapshot, code and creator key |
 | `peer.join` / `peer.leave` | server → client | Membership delta |
-| `roster` | client → client | Administrator-signed membership update |
-| `admit` / `remove` | creator → peers | Explicit admission decision |
+| `invite.accept` | joiner → creator | Proof that the joiner holds the shared code |
+| `admit` / `remove` | creator → every participant | Signed membership decision |
 | `ping` / `pong` | both | Liveness; 20 s interval, 3 missed pings = closed |
 
-`room.state` carries `roster` (the signed document as raw JSON) and
-`roster_signature`. Clients verify both before acting; a server that forges a
-roster produces a signature failure at the client.
+`room.state` carries `room_id`, `members`, `code` and `creator_key`. A joiner
+recomputes the code's check against `creator_key` and refuses the join if it does
+not match; that is what stops a compromised server from substituting its own
+identity. The server supplies routing information, not trust: media is only sent
+after the identity-to-DTLS binding succeeds.
+
+### Membership decisions
+
+`admit` and `remove` carry a decision signed by the room creator:
+
+```json
+{
+  "room_id": "room-7b2c",
+  "action": "remove",
+  "public_key": "<hex Ed25519 key of the target>",
+  "display_name": "carol",
+  "reason": "removed by the host",
+  "sequence": 2,
+  "issued_at": 1775000000,
+  "signature": "<base64>"
+}
+```
+
+The signature covers the domain-separated transcript
+`voxen/v1/membership-decision | room_id | action | public_key | sequence | issued_at`.
+Every participant verifies it against the `creator_key` it obtained from the code,
+and keeps the highest sequence seen per target identity, so an old `admit` cannot
+undo a later `remove`. The server only relays these envelopes; it cannot produce a
+valid decision, so it cannot admit itself or remove a participant.
 
 ## 5. Session negotiation
 

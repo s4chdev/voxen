@@ -29,11 +29,23 @@ const (
 	TypeICECandidate = "ice.candidate"
 	TypeICEEnd       = "ice.end"
 	TypeRoster       = "roster"
-	TypeAdmit        = "admit"
-	TypeRemove       = "remove"
-	TypeError        = "error"
-	TypePing         = "ping"
-	TypePong         = "pong"
+	// TypeInviteAccept is a joiner proving it holds the shared code. It is sent to
+	// the creator, which is the only participant that can check it.
+	TypeInviteAccept = "invite.accept"
+	// TypeAdmit and TypeRemove carry a creator-signed membership decision. They are
+	// relayed to every participant, which verifies the signature before acting:
+	// the signaling server is not trusted to make membership decisions.
+	TypeAdmit  = "admit"
+	TypeRemove = "remove"
+	TypeError  = "error"
+	TypePing   = "ping"
+	TypePong   = "pong"
+)
+
+// Membership actions carried in a MembershipDecision.
+const (
+	ActionAdmit  = "admit"
+	ActionRemove = "remove"
 )
 
 // Error codes returned in an error envelope.
@@ -100,6 +112,25 @@ type PeerInfo struct {
 	DisplayName string    `json:"display_name"`
 	PublicKey   string    `json:"public_key"`
 	JoinedAt    time.Time `json:"joined_at"`
+}
+
+// MembershipDecision is the room creator's signed admission or removal of one
+// identity.
+//
+// It is the authority for mesh membership. Every participant verifies the
+// signature against the creator key it obtained from the shared code, so a peer
+// (or the signaling server) cannot admit itself or remove someone else. Sequence
+// increases per target identity, which makes an old admit or remove a no-op.
+type MembershipDecision struct {
+	RoomID    string `json:"room_id"`
+	Action    string `json:"action"`
+	PublicKey string `json:"public_key"` // hex-encoded Ed25519 key of the target
+	// DisplayName and Reason are advisory context, not part of the signature.
+	DisplayName  string `json:"display_name,omitempty"`
+	Reason       string `json:"reason,omitempty"`
+	Sequence     uint64 `json:"sequence"`
+	IssuedAtUnix int64  `json:"issued_at"`
+	Signature    string `json:"signature"` // base64 over SignedBytes
 }
 
 // ErrorPayload is a server-side error response.

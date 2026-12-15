@@ -165,6 +165,38 @@ func (s *Server) roomJoin(ctx context.Context, params jsonRaw) (any, error) {
 	return res, nil
 }
 
+func (s *Server) roomAdmit(ctx context.Context, params jsonRaw) (any, error) {
+	var p ipc.AdmitParams
+	if err := decodeParams(params, &p); err != nil {
+		return nil, err
+	}
+	if p.Peer == "" {
+		return nil, ipc.NewError(ipc.CodeBadRequest, "a participant is required (fingerprint, name or peer id)")
+	}
+	c := s.controllerFor()
+	res, err := c.AdmitPeer(ctx, p.Peer, p.Reason)
+	if err != nil {
+		return nil, roomError(err)
+	}
+	return res, nil
+}
+
+func (s *Server) roomRemove(ctx context.Context, params jsonRaw) (any, error) {
+	var p ipc.AdmitParams
+	if err := decodeParams(params, &p); err != nil {
+		return nil, err
+	}
+	if p.Peer == "" {
+		return nil, ipc.NewError(ipc.CodeBadRequest, "a participant is required (fingerprint, name or peer id)")
+	}
+	c := s.controllerFor()
+	res, err := c.RemovePeer(ctx, p.Peer, p.Reason)
+	if err != nil {
+		return nil, roomError(err)
+	}
+	return res, nil
+}
+
 func (s *Server) roomLeave(params jsonRaw) (any, error) {
 	var p ipc.RoomLeaveParams
 	if len(params) > 0 {
@@ -209,6 +241,12 @@ func roomError(err error) error {
 		return ipc.NewError(ipc.CodeConflict, "%v", err)
 	case isErr(err, ErrSignalingDown):
 		return ipc.NewError(ipc.CodeUnavailable, "%v", err)
+	case isErr(err, ErrNotCreator):
+		return ipc.NewError(ipc.CodeUnauthorized, "%v", err)
+	case isErr(err, ErrPeerUnknown):
+		return ipc.NewError(ipc.CodeNotFound, "%v", err)
+	case isErr(err, ErrPeerRemoved):
+		return ipc.NewError(ipc.CodeUnauthorized, "%v", err)
 	}
 	return ipc.NewError(ipc.CodeInternal, "%v", err)
 }

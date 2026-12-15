@@ -433,6 +433,124 @@ func mustFingerprint(t *testing.T, e *meshEnv, p *meshProfile) string {
 	return e.fingerprint(p)
 }
 
+// TestRealBinariesOneCodeAdmissionAndRemoval is the acceptance test for call
+// moderation and for the single-code three-person call.
+//
+// Unlike TestRealBinariesThreePeerMesh, no fingerprints are compared out of band:
+// the creator's signed admission is the only thing that authorises two joiners to
+// talk to each other. The test then removes one participant and checks that the
+// removal took effect on every machine, and that admitting them again lets them
+// rejoin with the same code.
+func TestRealBinariesOneCodeAdmissionAndRemoval(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs real binaries")
+	}
+	e := newMeshEnv(t)
+
+	names := []string{"alice", "bob", "carol"}
+	profiles := make([]*meshProfile, len(names))
+	for i, name := range names {
+		p := e.newProfile(name)
+		e.initProfile(p)
+		profiles[i] = p
+	}
+	for _, p := range profiles {
+		e.startDaemon(p)
+	}
+	carolFP := e.fingerprint(profiles[2])
+
+	var created struct {
+		ShareCode string `json:"code"`
+	}
+	if err := json.Unmarshal([]byte(e.mustRun(profiles[0], "--json", "call")), &created); err != nil {
+		t.Fatal(err)
+	}
+	if created.ShareCode == "" {
+		t.Fatal("call did not return a share code")
+	}
+	for _, p := range profiles[1:] {
+		e.mustRun(p, "join", created.ShareCode)
+	}
+
+	// Every participant must reach both others with no manual verification.
+	waitForMesh(t, e, profiles, 2, 45*time.Second)
+
+	// A participant who did not start the call cannot remove anyone.
+	if _, stderr, code := e.run(profiles[1], "remove", names[0]); code == 0 {
+		t.Fatalf("a non-creator removed the host\nstdout: %s", stderr)
+	}
+
+	// The creator removes carol. Both remaining participants must drop her.
+	e.mustRun(profiles[0], "remove", carolFP)
+	waitForMesh(t, e, profiles[:2], 1, 20*time.Second)
+	waitForPeerCount(t, e, profiles[2], 0, 20*time.Second)
+	if status := e.roomInCall(profiles[2]); status {
+		t.Fatal(errors.New("the removed participant still reports being in the call"))
+	}
+
+	// Admitting her again and rejoining with the same code restores the mesh.
+	e.mustRun(profiles[0], "admit", carolFP)
+	e.mustRun(profiles[2], "join", created.ShareCode)
+	waitForMesh(t, e, profiles, 2, 45*time.Second)
+}
+
+// waitForMesh waits until every profile reports want connected, direct peers.
+func waitForMesh(t *testing.T, e *meshEnv, profiles []*meshProfile, want int, timeout time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		allGood := true
+		for _, p := range profiles {
+			peers := e.peerList(p)
+			if len(peers) != want {
+				allGood = false
+				continue
+			}
+			for _, peer := range peers {
+				if peer.Connection != "connected" || !peer.Direct {
+					allGood = false
+				}
+			}
+		}
+		if allGood {
+			return
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	for _, p := range profiles {
+		t.Logf("%s peers: %+v", p.name, e.peerList(p))
+	}
+	t.Fatalf("mesh did not settle at %d peers per participant", want)
+}
+
+// waitForPeerCount waits until a profile reports exactly n peers.
+func waitForPeerCount(t *testing.T, e *meshEnv, p *meshProfile, n int, timeout time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if len(e.peerList(p)) == n {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatalf("%s reports %d peers, want %d: %+v", p.name, len(e.peerList(p)), n, e.peerList(p))
+}
+
+// roomInCall reports whether the profile's daemon thinks it is in a call.
+func (e *meshEnv) roomInCall(p *meshProfile) bool {
+	e.t.Helper()
+	out := e.mustRun(p, "--json", "status")
+	var res struct {
+		Room struct {
+			InRoom bool `json:"in_room"`
+		} `json:"room"`
+	}
+	if err := json.Unmarshal([]byte(out), &res); err != nil {
+		e.t.Fatalf("status json: %v\n%s", err, out)
+	}
+	return res.Room.InRoom
+}
+
 // TestRealBinariesThreePeerMesh proves the topology is a real full mesh: with
 // three participants every pair must establish its own authenticated session,
 // so each peer reports two direct connections.

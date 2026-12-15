@@ -38,18 +38,24 @@ network:
 `tailscale0` reduces gathered candidates from 6 to 2, both on the overlay, and a
 filtered session connects over it.
 
-> **Build status: calls carry real microphone audio.**
+> **Build status: v0.1.0 — Linux is verified end to end.**
 > Identity, the daemon, the CLI, the security state machines, a self-hosted
 > signaling server, and **real WebRTC sessions with the Ed25519-to-DTLS binding
-> enforced at runtime** are implemented and tested. A two-peer call carries Opus
-> audio over a direct, authenticated SRTP path, and hostile-relay attacks are
-> rejected by tests.
+> enforced at runtime** are implemented and tested. A call carries Opus audio over
+> a direct, authenticated SRTP path, and hostile-relay attacks are rejected by
+> tests.
 >
 > Microphone capture and speaker playback work through miniaudio (PipeWire /
 > PulseAudio on Linux, WASAPI on Windows, CoreAudio on macOS). `voxen status`
 > reports live frame counters, so "is sound actually moving?" has a factual
 > answer. Linux is verified end to end here; the Windows and macOS audio paths
-> compile in CI but have not been run on real hardware yet, and the docs say so.
+> compile and pass CI but have not been run on real hardware, so treat those
+> platforms as experimental.
+>
+> **One code forms the whole call.** The person who starts it is the host: they
+> can `voxen remove` a participant and the removal is enforced on every machine,
+> and `voxen admit` lets them back in. The host's signed admission is also what
+> lets two joiners talk to each other without comparing fingerprints first.
 
 ---
 
@@ -81,39 +87,48 @@ filtered session connects over it.
   Media is refused until that binding succeeds.
 - **Room orchestration** — `voxen call`, `join`, `leave`, `peers`. The daemon
   maintains a full mesh: every participant has an independently authenticated
-  session with every other one. A verified three-peer mesh is covered by a test
-  that drives the real binaries.
+  session with every other one. A three-peer mesh formed from one code is covered
+  by a test that drives the real binaries, and so is removal and re-admission.
+- **Call moderation** — `voxen remove` (host only) drops a participant on every
+  machine and denies them media until `voxen admit` lets them back in. Decisions
+  are signed by the host's Ed25519 key, so the signaling server cannot forge them.
 - **Real audio** — 48 kHz mono Opus over the authenticated session, with capture
   fanned out to every peer and peer audio mixed into the speaker. Mute keeps the
   RTP timeline alive by sending silence rather than stopping transmission.
 - Tests: unit, IPC, daemon, CLI, process-level integration, security acceptance,
   and live two-peer negotiation, all clean under `-race`.
 
-## What does not work yet
+## What is not verified yet
 
-| Feature | Phase |
+| Feature | Status |
 |---|---|
-| Speaking indicators, per-peer mute | 6 |
-| Explicit admission and removal (`admit` / `remove`) | 6 |
-| launchd and Windows supervision verified on real hardware | needs a run on those hosts |
-| Echo cancellation and noise suppression verified on real hardware | needs a run with speakers and a mic |
-| Windows/macOS audio verified on real hardware | needs a run on those hosts |
+| macOS and Windows audio verified on real hardware | builds and passes CI; experimental until run on those hosts |
+| macOS microphone permission prompt | not wired in the headless daemon |
+| launchd and Windows supervision verified on real hardware | units generated and content-tested; unproven in practice |
+| Echo cancellation and noise suppression | included in release binaries; needs the opt-in `speex` build from source |
+| TURN / relay for symmetric NAT on both sides | not supported by design; use a private overlay |
 
 ---
 
 ## Install
 
-**From a release archive** (no package manager needed):
+**From a release archive** (no package manager needed). v0.1.0 ships Linux
+archives (`linux-amd64`, `linux-arm64`), built with echo cancellation and noise
+suppression:
 
 ```sh
-tar -xzf voxen-<version>-<os>-<arch>.tar.gz
-cd voxen-<version>-<os>-<arch>
+tar -xzf voxen-<version>-linux-amd64.tar.gz
+cd voxen-<version>-linux-amd64
 ./install.sh              # per-user, no root needed
 voxen init --name you
 ```
 
-`sudo ./install.sh` installs system-wide to `/usr/local/bin`. On Windows, extract and
-run `.\voxen.exe install`.
+`sudo ./install.sh` installs system-wide to `/usr/local/bin`. Each archive has a
+`.sha256` file next to it; check it with `sha256sum -c`.
+
+macOS and Windows are **experimental**: build from source, and expect the audio
+backends to be unverified. On Windows, `.\voxen.exe install` installs into your
+user directory.
 
 **From source:**
 
@@ -197,7 +212,8 @@ voxen config [--path]            Effective configuration (and "config reload")
 voxen logs [-n N]                Daemon log tail
 voxen doctor                     Diagnostics with actionable hints
 voxen mute | unmute              Microphone state
-voxen call | join | leave        Rooms (phase 4)
+voxen call | join | leave        Rooms and the one-code call
+voxen admit | remove <peer>      Host-only: let someone back in, or drop them
 voxen identity                   Local fingerprint
 voxen verify <fp>                Verify a peer out of band
 voxen trust | revoke <fp>        Inspect or revoke trust
@@ -233,10 +249,12 @@ SHA-256 of its DTLS certificate; after the handshake the receiver hashes the
 negotiated certificate and requires an exact match before any audio is attached.
 The signaling server relays SDP and ICE but cannot forge that statement, so it
 cannot insert itself into the media path. Media only goes to peers whose
-fingerprint you verified out of band, and a fingerprint pin can be recorded
-before the peer is ever seen. There is no TURN and no relay fallback: if a direct
-path fails, the call fails loudly. Full threat model, tested scenarios and known
-limitations: [`docs/security.md`](docs/security.md).
+fingerprint you verified out of band, or whom the call host admitted with a signed
+decision; a fingerprint pin can be recorded before the peer is ever seen. The host
+can remove a participant, and the signed removal is enforced on every machine.
+There is no TURN and no relay fallback: if a direct path fails, the call fails
+loudly. Full threat model, tested scenarios and known limitations:
+[`docs/security.md`](docs/security.md).
 
 ## Documentation
 

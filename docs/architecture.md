@@ -73,9 +73,18 @@ idle ──BeginJoin──▶ joining ──Activate(roster)──▶ active ─
                        └──────Fail────────▶ failed ◀──┘
 ```
 
-`Activate` requires a roster signed by the pinned administrator that lists the
-local identity, at a sequence number not lower than the last one applied.
-Roster updates are monotonic; a rolled-back roster is rejected.
+`Activate` requires a roster that lists the local identity, at a sequence number
+not lower than the last one applied. Roster updates are monotonic; a rolled-back
+roster is rejected.
+
+Mesh membership is governed separately by creator-signed decisions
+(`internal/daemon/membership.go`). A joiner proves it holds the shared code; the
+creator then signs an admission naming the joiner's key and relays it to every
+participant. Each participant verifies the signature against the creator key it
+obtained from the code, which is how two joiners come to trust each other without a
+separate fingerprint comparison. A removal uses the same envelope with a higher
+per-identity sequence, and every participant closes the media session and refuses
+to negotiate with that identity again.
 
 ## Media plane
 

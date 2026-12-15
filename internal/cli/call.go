@@ -60,6 +60,7 @@ stronger guarantee, compare fingerprints with 'voxen identity' and 'voxen verify
 			fmt.Fprintf(a.stdout, "      voxen join %s\n", res.ShareCode)
 			fmt.Fprintln(a.stdout)
 			fmt.Fprintln(a.stdout, "  Watch the call with:  voxen tui")
+			fmt.Fprintln(a.stdout, "  You are the host: remove someone with  voxen remove <peer>")
 			return nil
 		},
 	}
@@ -126,6 +127,87 @@ func joinError(err error) error {
 			"%w: the code you were given does not match the identity answering for that call. "+
 				"That is what a substituted identity looks like, so do not continue unless you trust "+
 				"the person who gave you the code", err))
+	}
+	return err
+}
+
+// newAdmitCommand reverses a removal. Only the call creator can do it.
+func (a *App) newAdmitCommand() *cobra.Command {
+	var reason string
+	cmd := &cobra.Command{
+		Use:   "admit <peer>",
+		Short: "Admit a participant you removed (call creator only)",
+		Long: `Admit a participant you previously removed.
+
+Only the person who started the call can admit someone. The peer may be named by
+display name, peer ID, full fingerprint, or an unambiguous fingerprint prefix. After
+admission they can rejoin with the same call code.
+
+Removal is enforced by a signed decision from the call creator; admission works the
+same way, so every participant accepts them again.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			var res ipc.RoomResult
+			if err := a.call(ipc.MethodRoomAdmit, ipc.AdmitParams{Peer: args[0], Reason: reason}, &res); err != nil {
+				return membershipError(err, "admit")
+			}
+			if a.jsonOut {
+				return a.printJSON(res)
+			}
+			fmt.Fprintf(a.stdout, "Admitted %s. They can rejoin with the call code.\n", args[0])
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&reason, "reason", "", "optional note recorded in the call log")
+	return cmd
+}
+
+// newRemoveCommand removes a participant from the call. Only the creator can.
+func (a *App) newRemoveCommand() *cobra.Command {
+	var reason string
+	cmd := &cobra.Command{
+		Use:   "remove <peer>",
+		Short: "Remove a participant from the call (call creator only)",
+		Long: `Remove a participant from the call.
+
+Only the person who started the call can remove someone. The peer may be named by
+display name, peer ID, full fingerprint, or an unambiguous fingerprint prefix; run
+"voxen peers" to see them.
+
+The removal is signed by the call creator and relayed to every participant, so the
+person loses their audio everywhere, not just on your machine. They leave the call
+and cannot rejoin until you run "voxen admit".`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			var res ipc.RoomResult
+			if err := a.call(ipc.MethodRoomRemove, ipc.AdmitParams{Peer: args[0], Reason: reason}, &res); err != nil {
+				return membershipError(err, "remove")
+			}
+			if a.jsonOut {
+				return a.printJSON(res)
+			}
+			fmt.Fprintf(a.stdout, "Removed %s from the call.\n", args[0])
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&reason, "reason", "", "optional note recorded in the call log")
+	return cmd
+}
+
+// membershipError turns the failures moderation actually hits into advice.
+func membershipError(err error, action string) error {
+	var ipcErr *ipc.Error
+	if errors.As(err, &ipcErr) {
+		switch ipcErr.Code {
+		case ipc.CodeUnauthorized:
+			return exitWith(ExitAuth, fmt.Errorf(
+				"only the person who started the call can %s participants (%s)", action, ipcErr.Message))
+		case ipc.CodeNotInRoom:
+			return exitWith(ExitError, errors.New("you are not in a call"))
+		case ipc.CodeNotFound:
+			return exitWith(ExitError, fmt.Errorf(
+				"no participant matches: run 'voxen peers' to see who is in the call (%s)", ipcErr.Message))
+		}
 	}
 	return err
 }

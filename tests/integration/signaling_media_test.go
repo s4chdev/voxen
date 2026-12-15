@@ -422,13 +422,14 @@ func TestSignalingServerNeverSeesMediaGuard(t *testing.T) {
 		protocol.TypeICECandidate: true,
 		protocol.TypeICEEnd:       true,
 		protocol.TypeRoster:       true,
+		protocol.TypeInviteAccept: true,
 		protocol.TypeAdmit:        true,
 		protocol.TypeRemove:       true,
 		protocol.TypeError:        true,
 		protocol.TypePing:         true,
 		protocol.TypePong:         true,
 	}
-	if len(allowed) != 18 {
+	if len(allowed) != 19 {
 		t.Fatalf("protocol grew to %d types; audit each one to confirm none carries audio", len(allowed))
 	}
 	for name := range allowed {

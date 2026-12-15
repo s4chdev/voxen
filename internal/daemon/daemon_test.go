@@ -276,17 +276,29 @@ func TestDaemonUnimplementedFeaturesFailExplicitly(t *testing.T) {
 
 	// Room commands exist now; what remains unsupported must still say so
 	// explicitly rather than failing obscurely.
-	for _, method := range []string{ipc.MethodRoomAdmit, ipc.MethodRoomRemove, ipc.MethodSessionICESet} {
+	err := c.Call(&ipc.Request{
+		Version: ipc.ProtocolVersion, ID: "x-session", Method: ipc.MethodSessionICESet,
+		Params: mustJSON(t, ipc.RoomCreateParams{Name: "x"}),
+	}, nil)
+	var ipcErr *ipc.Error
+	if err == nil {
+		t.Fatal("session.ice-restart unexpectedly succeeded")
+	}
+	if !asIPCError(err, &ipcErr) || ipcErr.Code != ipc.CodeUnsupported {
+		t.Fatalf("session.ice-restart: expected unsupported, got %v", err)
+	}
+
+	// Admitting or removing outside a call is a state error, not a missing feature.
+	for _, method := range []string{ipc.MethodRoomAdmit, ipc.MethodRoomRemove} {
 		err := c.Call(&ipc.Request{
 			Version: ipc.ProtocolVersion, ID: "x-" + method, Method: method,
-			Params: mustJSON(t, ipc.RoomCreateParams{Name: "x"}),
+			Params: mustJSON(t, ipc.AdmitParams{Peer: "someone"}),
 		}, nil)
-		var ipcErr *ipc.Error
 		if err == nil {
-			t.Fatalf("%s unexpectedly succeeded", method)
+			t.Fatalf("%s outside a call unexpectedly succeeded", method)
 		}
-		if !asIPCError(err, &ipcErr) || ipcErr.Code != ipc.CodeUnsupported {
-			t.Fatalf("%s: expected unsupported, got %v", method, err)
+		if !asIPCError(err, &ipcErr) || ipcErr.Code != ipc.CodeNotInRoom {
+			t.Fatalf("%s: expected not_in_room, got %v", method, err)
 		}
 	}
 }

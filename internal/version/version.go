@@ -22,11 +22,11 @@ var (
 // Phase is the implementation phase currently shipped by this build. Anything
 // the binary cannot actually do is reported as unavailable rather than faked.
 const (
-	// Phase 2 + 3 + 4 are delivered: real microphone and speaker audio over
-	// authenticated two-peer and mesh sessions. Remaining work is supervision and
-	// packaging; see docs/plan.md.
-	Phase     = 4
-	PhaseName = "group calls"
+	// Phases 2, 3, 4, 6 and 7 are delivered, and phase 8 packaging is what v0.1.0
+	// ships: Linux is verified end to end, while the macOS and Windows audio
+	// backends are built and CI-tested but not yet run on real hardware.
+	Phase     = 8
+	PhaseName = "production readiness"
 )
 
 // String renders a single-line human readable version string.

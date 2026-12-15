@@ -47,7 +47,7 @@ func (s *Server) dispatch(p *peerConn, env protocol.Envelope) error {
 	case protocol.TypeRoomLeave:
 		p.leave()
 		return nil
-	case protocol.TypeOffer, protocol.TypeAnswer, protocol.TypeICECandidate, protocol.TypeICEEnd, protocol.TypeRoster, protocol.TypeAdmit, protocol.TypeRemove:
+	case protocol.TypeOffer, protocol.TypeAnswer, protocol.TypeICECandidate, protocol.TypeICEEnd, protocol.TypeRoster, protocol.TypeInviteAccept, protocol.TypeAdmit, protocol.TypeRemove:
 		return s.relay(p, env)
 	case protocol.TypePing:
 		p.enqueue(protocol.Envelope{Version: protocol.ProtocolVersion, Type: protocol.TypePong, SentAt: time.Now().UTC()})

@@ -537,3 +537,46 @@ delayed one frame. Real echo paths have delay, reverb and nonlinearity, and a re
 speaker-to-microphone loop will cancel less. **Nobody has yet made a speaker-based
 call with a microphone open and confirmed their own voice is inaudible.** That is the
 test that matters, and it needs a person and a room.
+
+---
+
+## Progress update: call moderation and the v0.1.0 release (phase 6/8)
+
+The one-code flow had a gap that only showed up with three people. The joiner
+verified the creator's key against the code, and the creator verified the joiner's
+code proof, but two joiners had no reason to trust each other: a three-person call
+formed a star with two missing edges unless every participant compared fingerprints
+with every other one first.
+
+### Delivered
+
+| Item | Evidence |
+|---|---|
+| Creator-signed admission and removal decisions | `internal/daemon/membership.go`, `TestMembershipDecisionRoundTrip`, `TestMembershipDecisionIgnoresForgedSender` |
+| Replay protection by per-identity sequence | `TestMembershipDecisionRejectsWrongRoomAndReplay` |
+| One-code three-person mesh, no fingerprint exchange | `TestRealBinariesOneCodeAdmissionAndRemoval` |
+| Host-only `voxen remove` / `voxen admit` | `internal/cli/call.go`, `internal/daemon/room_handlers.go` |
+| Removal takes effect on every machine | same integration test: the removed peer leaves and reports no call |
+| Re-admission and rejoin with the same code | same integration test, second half |
+| Deferred offers close the admission race | `onOffer` holds an offer from an unadmitted identity and replays it when the decision lands |
+
+The decision transcript is
+`voxen/v1/membership-decision | room_id | action | target_key | sequence | issued_at`,
+signed by the creator's Ed25519 key. Participants verify it against the creator key
+they obtained from the code, so the signaling server cannot forge one. A removal is
+enforced at the media layer: every participant refuses to negotiate with a denied
+identity, which is stronger than asking the server to drop the connection.
+
+### Released
+
+v0.1.0 is the first tagged release. It ships Linux `amd64` and `arm64` archives
+built with the `speex` backend on native runners, with a `.sha256` beside each
+archive. macOS and Windows are documented as experimental: they compile and pass CI,
+but their audio backends have not been run on real hardware, and the macOS
+microphone permission prompt is still not wired.
+
+### Remaining
+
+- Run the macOS and Windows audio paths and supervisors on real hardware.
+- Wire the macOS microphone permission prompt into the daemon or the bundle.
+- A speaker-based echo-cancellation call with a real room and a real person.

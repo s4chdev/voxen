@@ -393,9 +393,11 @@ type RoomLeaveParams struct {
 	Reason string `json:"reason,omitempty"`
 }
 
-// AdmitParams admits or removes a participant by fingerprint.
+// AdmitParams admits or removes a participant. Peer may be a fingerprint, a
+// fingerprint prefix, a display name, or the signaling peer ID.
 type AdmitParams struct {
-	Fingerprint string `json:"fingerprint"`
+	Peer   string `json:"peer"`
+	Reason string `json:"reason,omitempty"`
 }
 
 // ShutdownParams requests daemon termination.

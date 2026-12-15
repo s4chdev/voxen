@@ -5,7 +5,8 @@ actually been implemented and tested in the current build. It is normative: if a
 claim here is not backed by code and a test, the claim is wrong and must be
 removed.
 
-**Current build: phase 1 (foundation) + phase 3/4 vertical slice.**
+**Current build: phase 8 (production readiness), v0.1.0. Linux is verified end to
+end; macOS and Windows compile and pass CI but have not been run on real hardware.**
 
 Implemented and tested end to end:
 
@@ -15,18 +16,26 @@ Implemented and tested end to end:
   runtime**, carrying Opus audio between two processes (phase 3).
 - A self-hosted WebSocket signaling server and client that relay SDP and ICE
   (phase 4).
+- A full media mesh with real microphone capture and speaker playback, speaking
+  indicators and per-peer mute (phases 2 and 6).
+- **Creator-signed admission and removal.** The person who started the call can
+  remove a participant, and the decision is enforced on every machine. The same
+  decision is what lets two people who joined with one code trust each other
+  without a separate fingerprint comparison.
 
-What this means concretely: a two-peer call now works, and the security claim is
-backed by executable tests rather than documentation. `TestTwoPeerAuthenticatedSession`
-negotiates two live PeerConnections, completes the binding and passes audio.
+What this means concretely: a two-peer call works, and so does a three-peer call
+from a single shared code. The security claim is backed by executable tests rather
+than documentation. `TestTwoPeerAuthenticatedSession` negotiates two live
+PeerConnections, completes the binding and passes audio.
 `TestMaliciousRelayCannotSubstituteFingerprint` and its siblings attack that path
-and are rejected.
+and are rejected. `TestRealBinariesOneCodeAdmissionAndRemoval` drives three real
+daemons through one code, a removal and a re-admission.
 
-**Audio capture and playback are now real.** Microphone input is encoded with
-Opus and sent only over the authenticated DTLS-SRTP path; incoming peer audio is
-decoded and mixed to the speaker. `TestRealCallCarriesAudio` runs two daemons with
-real devices and asserts that frames move in both directions, which cannot happen
-unless the identity binding completed first.
+**Audio capture and playback are real.** Microphone input is encoded with Opus and
+sent only over the authenticated DTLS-SRTP path; incoming peer audio is decoded and
+mixed to the speaker. `TestRealCallCarriesAudio` runs two daemons with real devices
+and asserts that frames move in both directions, which cannot happen unless the
+identity binding completed first.
 
 ---
 
@@ -122,7 +131,14 @@ that fingerprint.**
   must present a roster that (a) verifies under the pinned administrator key,
   (b) is current and within its validity window, (c) has a sequence number not
   lower than the last applied, (d) lists the peer itself, and (e) contains no
-  duplicate keys. A removed participant is torn down when the new roster arrives.
+  duplicate keys.
+- Admission and removal are creator-signed decisions, not server actions. The
+  creator signs `room_id | action | target_key | sequence | issued_at` with its
+  Ed25519 key; every participant verifies the signature against the creator key it
+  obtained from the shared code before acting. The sequence number is per target
+  identity, so a replayed admit cannot undo a later removal. The signaling server
+  relays the bytes but cannot produce a valid decision, so it cannot admit itself
+  or remove a participant.
 
 ---
 
@@ -267,34 +283,43 @@ after confirming nobody is listening (`TestSecondDaemonIsRefused`).
 
 ## 8. Known limitations (explicit)
 
-1. **No microphone or speaker yet.** The media path is real and tested (a live
-   two-peer call with the DTLS binding carries Opus audio), but the audio comes
-   from a generated tone. Until phase 2 lands, voxen cannot carry a human voice.
-   The E2EE claim below applies to the media path that exists, not to a
-   microphone.
-2. **Metadata is public to the signaling server:** room IDs, participant
-   identities, IP addresses observed by the server, and call timing. voxen does not
-   attempt metadata privacy.
-3. **Packet timing reveals speech activity** even with Opus DTX enabled.
-4. **Passphrase via environment** can be visible to same-user processes on some
+1. **Linux is the only verified platform.** Microphone capture, speaker playback,
+   systemd supervision and the full CLI flow are tested on Linux. macOS and Windows
+   build and pass their CI jobs, but the audio backends have not been run on real
+   hardware. Treat those as experimental.
+2. **macOS microphone permission is not requested by the daemon.** A headless
+   daemon cannot show the TCC prompt, so a macOS build may capture silence until the
+   permission is granted by another route. The bundle packaging and permission
+   preflight are not part of this release.
+3. **Metadata is public to the signaling server:** room IDs, participant
+   identities, IP addresses observed by the server, display names, and call timing.
+   voxen does not attempt metadata privacy.
+4. **Packet timing reveals speech activity** even with Opus DTX enabled.
+5. **Passphrase via environment** can be visible to same-user processes on some
    platforms. `voxen doctor` warns.
-5. **No forward secrecy beyond the DTLS session.** Each call has fresh DTLS keys,
+6. **No forward secrecy beyond the DTLS session.** Each call has fresh DTLS keys,
    but a compromise of the long-term Ed25519 key allows impersonation in future
    sessions (not decryption of past media). There is no post-compromise
    security signal.
-6. **Group calls are a full mesh** capped at 16 (default 5). A participant can
+7. **Group calls are a full mesh** capped at 16 (default 5). A participant can
    observe that a call exists and who is in it.
-7. **macOS microphone permission** is not yet requested by a headless daemon;
-   the TCC prompt belongs to the phase 2 audio work, and the `Info.plist`
-   usage description ships with the bundle packaging in phase 8.
-8. **Windows service management** and launchd/systemd units are phase 7.
-9. **Echo cancellation and noise suppression are not implemented.** Setting
-   `audio.echo_cancellation` or `audio.noise_suppression` to true is rejected at
-   configuration load rather than silently ignored, because accepting the flag
-   would imply voxen performs processing it does not. A user on speakers rather
-   than a headset will hear echo until this lands.
-9. **No independent audit.** The protocol and implementation have not been
-   reviewed by a third party. The test matrix above is the current evidence.
+8. **Removal is enforced at the media layer, not by the server.** A removed peer
+   keeps its signaling connection and can still send control messages; it gets no
+   audio, because every participant refuses to negotiate with a denied identity.
+   It also leaves the call on its own machine, but a modified client could ignore
+   that. Rejoining requires the creator to admit it again.
+9. **Service supervision is verified on systemd only.** The launchd and Task
+   Scheduler units are generated and content-tested, but have not been run under
+   the real supervisor.
+10. **Echo cancellation and noise suppression require the opt-in `speex` build.**
+    Release binaries include them; a default `go build` reports them as
+    unavailable rather than pretending. A user on speakers rather than a headset
+    will hear echo in a build without the backend.
+11. **No TURN or relay fallback.** Two symmetric NATs cannot connect. The supported
+    answer is a private overlay (Tailscale or WireGuard) with
+    `network.interface_filter`.
+12. **No independent audit.** The protocol and implementation have not been
+    reviewed by a third party. The test matrix above is the current evidence.
 
 ---
 

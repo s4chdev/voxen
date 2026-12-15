@@ -454,7 +454,11 @@ func (s *Server) route(ctx context.Context, req *ipc.Request) (any, error) {
 		return s.roomLeave(req.Params)
 	case ipc.MethodRoomEvents:
 		return ipc.RoomEventsResult{Events: s.roomEvents()}, nil
-	case ipc.MethodRoomAdmit, ipc.MethodRoomRemove, ipc.MethodSessionICESet:
+	case ipc.MethodRoomAdmit:
+		return s.roomAdmit(ctx, req.Params)
+	case ipc.MethodRoomRemove:
+		return s.roomRemove(ctx, req.Params)
+	case ipc.MethodSessionICESet:
 		return nil, ipc.NewError(ipc.CodeUnsupported,
 			"%s is not available in this build (phase %d: %s)", req.Method, version.Phase, version.PhaseName)
 	default:

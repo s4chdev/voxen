@@ -26,12 +26,6 @@ jobs:
             suffix: linux-amd64
           - os: ubuntu-24.04-arm
             suffix: linux-arm64
-          - os: macos-13
-            suffix: darwin-amd64
-          - os: macos-latest
-            suffix: darwin-arm64
-          - os: windows-latest
-            suffix: windows-amd64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -140,22 +134,15 @@ jobs:
           body: |
             ## Install
 
-            **Linux / macOS**
+            v0.1.0 ships **Linux** archives (`linux-amd64`, `linux-arm64`). They are
+            built on native runners with the SpeexDSP backend, so echo cancellation
+            and noise suppression are included.
 
             ```sh
-            tar -xzf voxen-<version>-<os>-<arch>.tar.gz
-            cd voxen-<version>-<os>-<arch>
+            tar -xzf voxen-<version>-linux-amd64.tar.gz
+            cd voxen-<version>-linux-amd64
             ./install.sh          # per-user; add sudo for a system install
             voxen init --name <you>
-            ```
-
-            **Windows (PowerShell)**
-
-            ```powershell
-            Expand-Archive voxen-<version>-windows-amd64.tar.gz
-            cd voxen-<version>-windows-amd64
-            .\voxen.exe install
-            .\voxen.exe init --name <you>
             ```
 
             Then call someone:
@@ -165,9 +152,15 @@ jobs:
             voxen join <code>
             ```
 
-            These binaries include echo cancellation and noise suppression (built with
-            SpeexDSP). Each archive is built on its own platform runner, so the audio
-            backend matches the platform rather than being cross-compiled.
+            **macOS and Windows are experimental.** They build and pass CI, but their
+            audio backends have not been run on real hardware, and macOS does not yet
+            prompt for microphone permission. Build from source if you want to try
+            them; the docs say so plainly.
+
+            **New in this release:** one code forms a full three-person mesh (the host's
+            signed admission is the trust anchor), and the host can remove a
+            participant with `voxen remove <peer>` — enforced on every machine — and
+            let them back in with `voxen admit <peer>`.
 
             Verify the download with the accompanying `.sha256` file:
-            `sha256sum -c voxen-<version>-<os>-<arch>.tar.gz.sha256`
+            `sha256sum -c voxen-<version>-linux-amd64.tar.gz.sha256`

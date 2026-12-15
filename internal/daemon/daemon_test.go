@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/pprof"
 	"strings"
 	"testing"
 	"time"
@@ -108,6 +109,7 @@ func startDaemon(t *testing.T, prof *profile) func() *ipc.Client {
 		select {
 		case <-done:
 		case <-time.After(5 * time.Second):
+			pprof.Lookup("goroutine").WriteTo(os.Stderr, 2)
 			t.Error("daemon did not shut down")
 		}
 	})

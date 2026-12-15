@@ -114,6 +114,10 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
+      # The release attaches scripts/get.sh straight from the repository, so the
+      # publish job needs a checkout. Without it the file is missing from the
+      # workspace and silently does not make it onto the release.
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: dist

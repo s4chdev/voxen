@@ -299,10 +299,14 @@ func (s *Server) cleanup() {
 		_ = s.audio.Close()
 	}
 	s.controllerMu.Lock()
-	if s.controller != nil {
-		s.controller.Close()
-	}
+	controller := s.controller
 	s.controllerMu.Unlock()
+	// Close outside the lock. Close waits for the signaling reader to exit, and
+	// that reader calls back into this server through the peer-gone hook, which
+	// needs this mutex. Holding it here deadlocks shutdown (seen on Windows).
+	if controller != nil {
+		controller.Close()
+	}
 	_ = s.media.Close()
 	endpoint := s.cfg.Endpoint(s.opts.Paths)
 	if err := ipc.RemoveEndpoint(endpoint); err != nil {
